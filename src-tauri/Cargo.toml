@@ -23,7 +23,7 @@ notify = "8.2.0"
 notify-debouncer-full = "0.7.0"
 # WHY: 5.4.1 refuses drives without a Recycle Bin, so a move from a USB stick or a NAS could not let the original go
 trash = "=5.4.0"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 regex = "1.13.1"
 globset = "0.4.19"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
