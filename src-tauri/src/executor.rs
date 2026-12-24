@@ -597,11 +597,7 @@ fn as_the_shell_sees(path: &Path) -> Option<PathBuf> {
     if let Some(seen) = recycle::as_trash_resolves(path) {
         return Some(seen);
     }
-    let parent = path.parent()?;
-    let resolved = parent.ancestors().find_map(|ancestor| {
-        let rest = parent.strip_prefix(ancestor).ok()?;
-        Some(ancestor.canonicalize().ok()?.join(rest))
-    })?;
+    let resolved = crate::paths::resolve_what_exists(path.parent()?)?;
     Some(resolved.join(path.file_name()?))
 }
 

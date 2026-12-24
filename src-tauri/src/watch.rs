@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::ipc::current_collision;
@@ -19,6 +20,13 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 pub const TIDIED_EVENT: &str = "tidied";
 pub const LOOP_STOPPED_EVENT: &str = "loopStopped";
+pub const DESTINATION_REFUSED_EVENT: &str = "destinationRefused";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DestinationRefused {
+    rule: Option<String>,
+}
 
 pub struct WatchSession {
     requested: PathBuf,
@@ -116,16 +124,17 @@ fn tidy_one(
         };
         tidyfile.organize_file(&enabled, Arrival { root, file }, collision)
     };
-    if let Ok(watched) = watched {
-        announce(app, watched);
-    }
+    announce(app, watched);
 }
 
-fn announce(app: &AppHandle, watched: Watched) {
-    let _ = match watched {
-        Watched::Tidied(report) if worth_announcing(&report) => app.emit(TIDIED_EVENT, report),
-        Watched::LoopStopped(stopped) => app.emit(LOOP_STOPPED_EVENT, stopped),
-        Watched::Tidied(_) | Watched::Held => Ok(()),
+fn announce(app: &AppHandle, outcome: Result<Watched, ServiceError>) {
+    let _ = match outcome {
+        Ok(Watched::Tidied(report)) if worth_announcing(&report) => app.emit(TIDIED_EVENT, report),
+        Ok(Watched::LoopStopped(stopped)) => app.emit(LOOP_STOPPED_EVENT, stopped),
+        Err(ServiceError::SystemDestination { rule }) => {
+            app.emit(DESTINATION_REFUSED_EVENT, DestinationRefused { rule })
+        }
+        Ok(Watched::Tidied(_) | Watched::Held) | Err(_) => Ok(()),
     };
 }
 

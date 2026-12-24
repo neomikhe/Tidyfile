@@ -63,6 +63,7 @@ fn detail_for(error: &ServiceError) -> Option<String> {
         ServiceError::Rules(
             EvaluationError::Condition { rule, .. } | EvaluationError::Template { rule, .. },
         ) => Some(rule.clone()),
+        ServiceError::SystemDestination { rule } => rule.clone(),
         _ => None,
     }
 }
@@ -77,6 +78,7 @@ fn code_for(error: &ServiceError) -> &'static str {
         ServiceError::Executor(_) => "executionFailed",
         ServiceError::Watcher(_) => "watchFailed",
         ServiceError::PlanChanged => "planChanged",
+        ServiceError::SystemDestination { .. } => "systemDestination",
     }
 }
 
@@ -399,6 +401,16 @@ mod tests {
         }));
 
         assert_eq!(error.detail.as_deref(), Some("Capturas"));
+    }
+
+    #[test]
+    fn a_system_destination_has_its_own_code_and_carries_the_rule_name() {
+        let error = IpcError::from(ServiceError::SystemDestination {
+            rule: Some("Facturas".into()),
+        });
+
+        assert_eq!(error.code, "systemDestination");
+        assert_eq!(error.detail.as_deref(), Some("Facturas"));
     }
 
     #[test]

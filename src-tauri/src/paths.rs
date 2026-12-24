@@ -1,5 +1,8 @@
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
+
+use crate::recycle::is_remote;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PathError {
@@ -62,10 +65,56 @@ pub fn is_forbidden(resolved: &Path, home: Option<&Path>) -> bool {
     if home.is_some_and(|home| home.starts_with(resolved)) {
         return true;
     }
+    is_system_folder(resolved, home)
+}
+
+fn is_system_folder(resolved: &Path, home: Option<&Path>) -> bool {
     if cfg!(unix) && is_user_space_under_a_system_root(resolved, home) {
         return false;
     }
     first_normal_component(resolved).is_some_and(|first| FORBIDDEN_ROOTS.contains(&first.as_str()))
+}
+
+#[derive(Default)]
+pub struct DestinationGuard {
+    judged: HashMap<PathBuf, bool>,
+}
+
+impl DestinationGuard {
+    pub fn allows(&mut self, folder: &Path) -> bool {
+        *self
+            .judged
+            .entry(folder.to_path_buf())
+            .or_insert_with(|| !may_reach_a_system_folder(folder))
+    }
+}
+
+// WHY: a path without a root leads wherever the app was started, which at login can be a system folder
+pub fn may_reach_a_system_folder(destination: &Path) -> bool {
+    if !destination.has_root() {
+        return true;
+    }
+    let landing = landing_of(destination).unwrap_or_else(|| destination.to_path_buf());
+    let climbs = landing
+        .components()
+        .any(|part| matches!(part, Component::ParentDir));
+    climbs || is_system_folder(&landing, home_folder().as_deref())
+}
+
+// WHY: a server that does not answer blocks for seconds, so what it keeps is judged by its name alone
+fn landing_of(destination: &Path) -> Option<PathBuf> {
+    if is_remote(destination) {
+        return None;
+    }
+    resolve_what_exists(destination)
+}
+
+// WHY: a folder still to be made is judged below the deepest one there, where links and dots are resolved
+pub fn resolve_what_exists(path: &Path) -> Option<PathBuf> {
+    path.ancestors().find_map(|ancestor| {
+        let rest = path.strip_prefix(ancestor).ok()?;
+        Some(ancestor.canonicalize().ok()?.join(rest))
+    })
 }
 
 // WHY: Fedora Atomic keeps homes in /var/home and mounts in /var/mnt, under the forbidden /var
@@ -146,7 +195,16 @@ mod tests {
         ]
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    fn ordinary_examples() -> [&'static str; 3] {
+        [
+            "/Users/someone/Downloads",
+            "/Volumes/archive/2026",
+            "/Users/someone/Documents/Invoices",
+        ]
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn ordinary_examples() -> [&'static str; 3] {
         [
             "/home/someone/Downloads",
@@ -322,6 +380,114 @@ mod tests {
             accept_watched_folder(&folder.path().join("ghost")).unwrap_err(),
             PathError::Unresolvable
         );
+    }
+
+    fn a_real_system_folder() -> &'static Path {
+        Path::new(if cfg!(windows) { r"C:\Windows" } else { "/usr" })
+    }
+
+    #[test]
+    fn a_destination_inside_a_system_folder_is_told_apart() {
+        for candidate in system_examples() {
+            assert!(
+                may_reach_a_system_folder(Path::new(candidate)),
+                "{candidate} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_destination_is_judged_where_a_link_takes_it() {
+        let folder = crate::testing::watchable_folder();
+        let link = folder.path().join("archive");
+        crate::testing::link_folder(&link, a_real_system_folder());
+
+        assert!(may_reach_a_system_folder(&link));
+        assert!(may_reach_a_system_folder(&link.join("not/there/yet")));
+    }
+
+    #[test]
+    fn dots_do_not_hide_a_system_destination() {
+        let above = a_real_system_folder().join("..");
+        let disguised = above.join(a_real_system_folder().file_name().unwrap());
+
+        assert!(may_reach_a_system_folder(&disguised), "{disguised:?}");
+        #[cfg(windows)]
+        assert!(may_reach_a_system_folder(Path::new(
+            r"C:\Users\..\Windows\Temp"
+        )));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_written_with_forward_slashes_is_not_taken_for_a_share() {
+        assert!(may_reach_a_system_folder(Path::new(
+            "//?/C:/Users/../Windows/Temp"
+        )));
+        assert!(!may_reach_a_system_folder(Path::new("//?/C:/Users/Public")));
+    }
+
+    #[test]
+    fn a_destination_that_depends_on_where_the_app_was_started_is_refused() {
+        for candidate in ["", "Archive", "Archive/2026", "./Archive"] {
+            assert!(
+                may_reach_a_system_folder(Path::new(candidate)),
+                "{candidate:?} should be refused"
+            );
+        }
+        #[cfg(windows)]
+        assert!(may_reach_a_system_folder(Path::new(r"C:Archive")));
+    }
+
+    #[test]
+    fn the_guard_judges_each_folder_once() {
+        let folder = crate::testing::watchable_folder();
+        let archive = folder.path().join("archive");
+        let mut guard = DestinationGuard::default();
+
+        let before = guard.allows(&archive);
+        crate::testing::link_folder(&archive, a_real_system_folder());
+
+        assert!(before && guard.allows(&archive));
+        assert!(!DestinationGuard::default().allows(&archive));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dots_after_a_missing_folder_are_refused_since_nobody_can_tell_where_they_lead() {
+        let folder = crate::testing::watchable_folder();
+
+        assert!(may_reach_a_system_folder(
+            &folder.path().join("ghost/../../archive")
+        ));
+    }
+
+    #[test]
+    fn ordinary_destinations_are_fine_whether_or_not_they_exist() {
+        let folder = crate::testing::watchable_folder();
+
+        assert!(!may_reach_a_system_folder(folder.path()));
+        assert!(!may_reach_a_system_folder(&folder.path().join("2026/03")));
+        for candidate in ordinary_examples() {
+            assert!(
+                !may_reach_a_system_folder(Path::new(candidate)),
+                "{candidate} should be accepted"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_whole_drive_or_a_share_can_receive_files_though_a_drive_cannot_be_watched() {
+        for candidate in [r"D:\", r"Q:\Archive", r"\\nas\media\films"] {
+            assert!(
+                !may_reach_a_system_folder(Path::new(candidate)),
+                "{candidate} should be accepted"
+            );
+        }
+        assert!(may_reach_a_system_folder(Path::new(
+            r"\\localhost\C$\Windows\Temp"
+        )));
     }
 
     #[test]

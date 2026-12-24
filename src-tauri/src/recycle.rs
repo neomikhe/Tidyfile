@@ -124,13 +124,38 @@ pub fn volume_guid(volume_name: &str) -> Option<String> {
     is_guid.then(|| format!("{{{inner}}}"))
 }
 
+pub fn is_remote(path: &Path) -> bool {
+    is_network_path(path) || is_on_a_mapped_drive(path)
+}
+
+// WHY: Rust reads //?/C:/ as the share C: of a server named "?", but Windows opens the local drive
 pub fn is_network_path(path: &Path) -> bool {
     match path.components().next() {
-        Some(Component::Prefix(prefix)) => {
-            matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
-        }
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::UNC(server, _) => server != "?",
+            Prefix::VerbatimUNC(..) => true,
+            _ => false,
+        },
         _ => false,
     }
+}
+
+#[cfg(windows)]
+fn is_on_a_mapped_drive(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                system::kind_of_drive(letter) == DriveKind::Remote
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+#[cfg(not(windows))]
+fn is_on_a_mapped_drive(_path: &Path) -> bool {
+    false
 }
 
 pub fn judge(path: &Path, size: u64) -> Verdict {
@@ -225,8 +250,12 @@ mod system {
         (found != 0).then_some(root)
     }
 
+    pub fn kind_of_drive(letter: u8) -> DriveKind {
+        drive_kind(&[letter, b':', b'\\', 0].map(u16::from))
+    }
+
     fn drive_kind(root: &[u16]) -> DriveKind {
-        // SAFETY: `root` is the NUL-terminated volume path that GetVolumePathNameW wrote
+        // SAFETY: `root` is NUL-terminated: a drive we spell out or what GetVolumePathNameW wrote
         match unsafe { GetDriveTypeW(root.as_ptr()) } {
             DRIVE_FIXED => DriveKind::Fixed,
             DRIVE_REMOVABLE => DriveKind::Removable,
@@ -597,8 +626,23 @@ mod tests {
             (r"C:\Data\file.log", false),
             (r"\\?\C:\Data\file.log", false),
             (r"Z:\file.log", false),
+            ("//server/share/file.log", true),
+            ("//?/C:/Data/file.log", false),
         ] {
             assert_eq!(is_network_path(Path::new(path)), expected, "{path}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_share_is_remote_and_the_system_drive_is_not() {
+        for (path, expected) in [
+            (r"\\server\share\films", true),
+            (r"C:\Data", false),
+            (r"\\?\C:\Data", false),
+            ("//?/C:/Data", false),
+        ] {
+            assert_eq!(is_remote(Path::new(path)), expected, "{path}");
         }
     }
 

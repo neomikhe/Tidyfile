@@ -43,6 +43,20 @@ pub enum Action {
     Trash,
 }
 
+impl Action {
+    pub fn folder_as_written(&self) -> Option<PathBuf> {
+        match self {
+            Self::MoveTo {
+                folder, subfolder, ..
+            }
+            | Self::CopyTo {
+                folder, subfolder, ..
+            } => Some(folder.join(subfolder.as_deref().unwrap_or_default())),
+            Self::RenameTo { .. } | Self::Trash => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rule {

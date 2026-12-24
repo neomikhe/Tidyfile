@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::executor::{Collision, Executor, NotRecycled, Outcome, SkipReason, undo_batch_of};
 use crate::journal::{Journal, JournalError, Operation, Origin, RecordedOperation, State};
 use crate::loops::{Admission, LoopGuard, Span};
-use crate::paths::{self, PathError};
-use crate::rules::{EvaluationError, FileFacts, PlanContext, Rule, plan};
+use crate::paths::{self, DestinationGuard, PathError};
+use crate::rules::{Action, EvaluationError, FileFacts, PlanContext, Rule, plan};
 use crate::watcher::is_temporary;
 
 const MAX_SCAN_DEPTH: usize = 16;
@@ -30,6 +30,8 @@ pub enum ServiceError {
     Watcher(#[from] crate::watcher::WatcherError),
     #[error("the folder changed since the preview")]
     PlanChanged,
+    #[error("a rule sends files to a system folder")]
+    SystemDestination { rule: Option<String> },
 }
 
 pub struct Shown<'a> {
@@ -299,8 +301,22 @@ impl Tidyfile {
         batch: &str,
         on_collision: Collision,
     ) -> Result<BatchReport, ServiceError> {
+        self.refuse_conflicts_in_system_folders(batch)?;
         let outcomes = self.executor.retry_skipped(batch, on_collision)?;
         Ok(summarize(batch.to_owned(), &outcomes))
+    }
+
+    // WHY: a conflict can wait for days, long enough for its folder to become a link to somewhere else
+    fn refuse_conflicts_in_system_folders(&self, batch: &str) -> Result<(), ServiceError> {
+        let waiting = self.executor.journal().skipped_in_batch(batch)?;
+        let mut guard = DestinationGuard::default();
+        if waiting
+            .iter()
+            .all(|record| lands_where_allowed(&record.operation, &mut guard))
+        {
+            return Ok(());
+        }
+        Err(ServiceError::SystemDestination { rule: None })
     }
 
     pub fn undo_operation(&self, id: i64) -> Result<BatchReport, ServiceError> {
@@ -342,9 +358,10 @@ impl Tidyfile {
         rules: &[Rule],
         folders: &[PathBuf],
     ) -> Result<Vec<Operation>, ServiceError> {
+        let mut guard = DestinationGuard::default();
         let mut operations = Vec::new();
         for (facts, context) in plannable_files(folders)? {
-            operations.extend(plan(rules, &facts, context)?);
+            operations.extend(plan_where_allowed(rules, (&facts, context), &mut guard)?);
         }
         Ok(operations)
     }
@@ -355,10 +372,13 @@ pub fn example_for_rule(
     earlier: &[Rule],
     folders: &[PathBuf],
 ) -> Result<RuleExample, ServiceError> {
+    refuse_system_destination(rule)?;
     let edited = [switched_on(rule)];
+    let mut guard = DestinationGuard::default();
     let mut taken_by = None;
     for (facts, context) in plannable_files(folders)? {
-        let Some(first) = plan(&edited, &facts, context)?.into_iter().next() else {
+        let planned = plan_where_allowed(&edited, (&facts, context), &mut guard)?;
+        let Some(first) = planned.into_iter().next() else {
             continue;
         };
         let Some(taker) = first_taker(earlier, &facts, context)? else {
@@ -373,6 +393,45 @@ pub fn example_for_rule(
         change: None,
         taken_by,
     })
+}
+
+// WHY: while a rule is being written no file may match it yet, so what it says is judged as well
+fn refuse_system_destination(rule: &Rule) -> Result<(), ServiceError> {
+    let is_refused = rule
+        .actions
+        .iter()
+        .filter_map(Action::folder_as_written)
+        .any(|folder| paths::may_reach_a_system_folder(&folder));
+    if is_refused {
+        return Err(ServiceError::SystemDestination {
+            rule: Some(rule.name.clone()),
+        });
+    }
+    Ok(())
+}
+
+fn plan_where_allowed(
+    rules: &[Rule],
+    (facts, context): (&FileFacts, PlanContext),
+    guard: &mut DestinationGuard,
+) -> Result<Vec<Operation>, ServiceError> {
+    let operations = plan(rules, facts, context)?;
+    if operations
+        .iter()
+        .all(|operation| lands_where_allowed(operation, guard))
+    {
+        return Ok(operations);
+    }
+    Err(ServiceError::SystemDestination {
+        rule: first_taker(rules, facts, context)?,
+    })
+}
+
+fn lands_where_allowed(operation: &Operation, guard: &mut DestinationGuard) -> bool {
+    operation
+        .destination()
+        .and_then(Path::parent)
+        .is_none_or(|folder| guard.allows(folder))
 }
 
 fn switched_on(rule: &Rule) -> Rule {
@@ -421,7 +480,7 @@ fn plan_arrival(rules: &[Rule], arrival: Arrival<'_>) -> Result<Vec<Operation>, 
         now: SystemTime::now(),
         counter: 1,
     };
-    Ok(plan(rules, &facts, context)?)
+    plan_where_allowed(rules, (&facts, context), &mut DestinationGuard::default())
 }
 
 fn relocates(operation: &Operation) -> bool {
@@ -662,7 +721,7 @@ fn next_batch_id() -> String {
 mod tests {
     use super::*;
     use crate::recycle::Verdict;
-    use crate::rules::{Action, Combinator, Condition};
+    use crate::rules::{Combinator, Condition};
     use crate::testing::{link_folder, watchable_folder};
 
     fn write(path: &Path, contents: &str) {
@@ -862,6 +921,175 @@ mod tests {
             outcome,
             Err(ServiceError::Folder(PathError::Forbidden))
         ));
+    }
+
+    fn a_system_folder() -> PathBuf {
+        PathBuf::from(if cfg!(windows) {
+            r"C:\Windows\System32"
+        } else {
+            "/usr/local"
+        })
+    }
+
+    fn is_refused_naming<T>(outcome: Result<T, ServiceError>, expected: &str) -> bool {
+        matches!(outcome, Err(ServiceError::SystemDestination { rule: Some(rule) }) if rule == expected)
+    }
+
+    #[test]
+    fn a_rule_that_sends_files_to_a_system_folder_is_refused_everywhere() {
+        let root = watchable_folder();
+        let file = root.path().join("a.pdf");
+        write(&file, "a");
+        let folders = [root.path().to_path_buf()];
+        let rules = [named("Facturas", true, pdf_rule(&a_system_folder()))];
+        let mut service = Tidyfile::in_memory().unwrap();
+        let arrival = Arrival {
+            root: root.path(),
+            file: &file,
+        };
+
+        let preview = service.simulate(&rules, &folders);
+        let run = service.organize(&rules, &folders, Collision::Suffix);
+        let watched = service.organize_file(&rules, arrival, Collision::Suffix);
+        let example = example_for_rule(&rules[0], &[], &folders);
+
+        assert!(is_refused_naming(preview, "Facturas"));
+        assert!(is_refused_naming(run, "Facturas"));
+        assert!(is_refused_naming(watched, "Facturas"));
+        assert!(is_refused_naming(example, "Facturas"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "a");
+    }
+
+    #[test]
+    fn the_editor_refuses_a_system_folder_even_before_any_file_matches() {
+        let folders = [watchable_folder().path().to_path_buf()];
+        let copying = copying_pdfs_to(&a_system_folder());
+        let (drive, inside) = split_system_folder();
+        let in_a_subfolder = pdf_rule_into(&drive, &format!("{inside}/{{year}}"));
+
+        for rule in [copying, in_a_subfolder] {
+            let outcome = example_for_rule(&rule, &[], &folders);
+
+            assert!(is_refused_naming(outcome, &rule.name));
+        }
+    }
+
+    fn split_system_folder() -> (PathBuf, String) {
+        let folder = a_system_folder();
+        let drive = folder.ancestors().last().unwrap().to_path_buf();
+        let inside = folder.strip_prefix(&drive).unwrap().to_string_lossy();
+        (drive, inside.replace('\\', "/"))
+    }
+
+    fn pdf_rule_into(folder: &Path, subfolder: &str) -> Rule {
+        let mut rule = pdf_rule(folder);
+        rule.actions = vec![Action::MoveTo {
+            folder: folder.to_path_buf(),
+            subfolder: Some(subfolder.into()),
+            rename: None,
+        }];
+        rule
+    }
+
+    #[test]
+    fn a_subfolder_cannot_reach_a_system_folder_the_destination_does_not_show() {
+        let (root, out) = (watchable_folder(), watchable_folder());
+        write(&root.path().join("a.pdf"), "a");
+        link_folder(&out.path().join("linked"), &a_system_folder());
+        let (drive, inside) = split_system_folder();
+        let service = Tidyfile::in_memory().unwrap();
+
+        for rule in [
+            pdf_rule_into(&drive, &inside),
+            pdf_rule_into(&drive, &format!("{inside}/not-there-yet")),
+            pdf_rule_into(out.path(), "linked"),
+            pdf_rule_into(out.path(), "linked/{ext}"),
+        ] {
+            let outcome =
+                service.simulate(std::slice::from_ref(&rule), &[root.path().to_path_buf()]);
+
+            assert!(is_refused_naming(outcome, &rule.name), "{rule:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_reached_only_through_a_template_is_refused_too() {
+        let (root, out) = (watchable_folder(), watchable_folder());
+        write(&root.path().join("a.pdf"), "a");
+        link_folder(&out.path().join("pdf"), &a_system_folder());
+        let rules = [pdf_rule_into(out.path(), "{ext}")];
+
+        let outcome = Tidyfile::in_memory()
+            .unwrap()
+            .simulate(&rules, &[root.path().to_path_buf()]);
+
+        assert!(is_refused_naming(outcome, &rules[0].name));
+    }
+
+    #[test]
+    fn a_rule_with_a_system_destination_does_not_hold_back_what_other_rules_watch() {
+        let (root, out) = (watchable_folder(), watchable_folder());
+        let file = root.path().join("notes.txt");
+        write(&file, "n");
+        let mut texts = pdf_rule(out.path());
+        texts.conditions = vec![Condition::Extension {
+            any_of: vec!["txt".into()],
+        }];
+        let rules = [pdf_rule(&a_system_folder()), texts];
+        let arrival = Arrival {
+            root: root.path(),
+            file: &file,
+        };
+
+        let watched = Tidyfile::in_memory()
+            .unwrap()
+            .organize_file(&rules, arrival, Collision::Suffix)
+            .unwrap();
+
+        assert!(matches!(watched, Watched::Tidied(report) if report.applied == 1));
+        assert!(out.path().join("notes.txt").exists());
+    }
+
+    #[test]
+    fn a_conflict_is_not_resolved_into_a_system_folder_linked_since() {
+        let (root, out) = (watchable_folder(), watchable_folder());
+        let (file, archive) = (root.path().join("a.pdf"), out.path().join("archive"));
+        write(&file, "new");
+        fs::create_dir(&archive).unwrap();
+        write(&archive.join("a.pdf"), "old");
+        let service = Tidyfile::in_memory().unwrap();
+        let folders = [root.path().to_path_buf()];
+        let report = service
+            .organize(&[pdf_rule(&archive)], &folders, Collision::Skip)
+            .unwrap();
+        fs::rename(&archive, out.path().join("set-aside")).unwrap();
+        link_folder(&archive, &a_system_folder());
+
+        let outcome = service.resolve_conflicts(&report.batch, Collision::Suffix);
+
+        assert_eq!(report.skipped, 1);
+        assert!(matches!(
+            outcome,
+            Err(ServiceError::SystemDestination { rule: None })
+        ));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_switched_off_rule_with_a_system_destination_holds_nothing_back() {
+        let (root, out) = (watchable_folder(), watchable_folder());
+        write(&root.path().join("a.pdf"), "a");
+        let rules = [
+            named("Off", false, pdf_rule(&a_system_folder())),
+            pdf_rule(out.path()),
+        ];
+
+        let changes = Tidyfile::in_memory()
+            .unwrap()
+            .simulate(&rules, &[root.path().to_path_buf()])
+            .unwrap();
+
+        assert_eq!(changes.len(), 1);
     }
 
     #[test]
