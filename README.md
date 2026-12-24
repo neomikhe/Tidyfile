@@ -22,7 +22,33 @@
 
 Define visual rules — *"if it's a PDF and the name contains 'invoice', move it to Documents/Invoices/2026"* — and Tidyfile keeps your folders in order, by hand or on its own while it watches them. Everything runs on your computer: no cloud, no account, no telemetry, no subscription.
 
-> **Status: pre-release.** The app works end to end — rules, preview, tidying, undo and live watching — and has been through extensive testing on Windows and Linux, but it has not been through a public beta yet and there are no published releases. Build it from source if you want to try it.
+## Install
+
+Download the file for your system from the [releases page](https://github.com/neomikhe/Tidyfile/releases):
+
+| System | File |
+|---|---|
+| Windows 10 and 11 | `Tidyfile_…_x64-setup.exe` (or the `.msi`) |
+| macOS, Intel and Apple Silicon | `Tidyfile_…_universal.dmg` |
+| Debian, Ubuntu and derivatives | `Tidyfile_…_amd64.deb` |
+| Fedora, openSUSE and derivatives | `Tidyfile-….x86_64.rpm` |
+| Any other Linux | `Tidyfile_…_amd64.AppImage` |
+
+The installers are not signed with a paid certificate (one costs from $99 a year), so your system will warn you the first time:
+
+- **Windows:** if SmartScreen stops the installer, choose *More info* → *Run anyway*. On a Windows 11 PC where *Smart App Control* is on, unsigned apps are blocked and there is no way to allow just one, so Tidyfile cannot run there.
+- **macOS:** open the app once, then go to *System Settings → Privacy & Security* and choose *Open Anyway*. The first time a file goes to the Trash, macOS asks whether Tidyfile may control Finder: it needs that permission to use the Trash.
+- **Linux (AppImage):** make the file executable with `chmod +x` before opening it.
+
+Every release includes `SHA256SUMS.txt`, so you can check that your download is exactly what the CI built:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS.txt      # Linux
+shasum -a 256 Tidyfile_*_universal.dmg                 # macOS: compare with the list
+Get-FileHash .\Tidyfile_*_x64-setup.exe                # Windows PowerShell: compare with the list
+```
+
+Tidyfile is young. It has been tested by hand on Windows; the macOS and Linux builds pass the same automated tests but have seen less real use. If something behaves oddly, please [open an issue](https://github.com/neomikhe/Tidyfile/issues).
 
 ## How it works
 
@@ -40,6 +66,7 @@ A file organizer that loses someone's files is worthless, so safety is not a fea
 - **Nothing is overwritten.** A name collision gets a numbered suffix, or waits for your decision. Existing files are never replaced.
 - **Copies are verified.** A copy between drives is flushed to disk and checked before the original is let go. On Windows, a file another program is still writing is left alone.
 - **Hostile names are handled.** Unfinished downloads, links that point outside a watched folder, names Windows would read as a different file, and right-to-left tricks in file names are all kept from doing harm.
+- **System folders are off limits.** They can be neither watched nor used as the destination of a rule, not even through a link.
 - **Loops are stopped.** If your rules keep moving a file back and forth between watched folders, watching stops moving it and tells you which file.
 
 ## Features
@@ -80,12 +107,6 @@ npm install
 npm run tauri dev      # run in development
 npm run tauri build    # produce installers
 ```
-
-## Unsigned builds
-
-Releases are not code-signed: an Apple certificate costs $99/year and a Windows one costs more, which is not sustainable for a free project right now.
-
-This means macOS and Windows will warn you the first time you open the app. Published SHA-256 checksums let you verify that a download matches what CI built. Signing may come later if the project warrants it.
 
 ## License
 

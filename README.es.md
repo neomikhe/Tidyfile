@@ -22,7 +22,33 @@
 
 Define reglas visuales —*"si es un PDF y el nombre contiene 'factura', muévelo a Documentos/Facturas/2026"*— y Tidyfile mantiene tus carpetas en orden: cuando tú se lo pides, o solo, mientras las vigila. Todo funciona en tu equipo: sin nube, sin cuenta, sin telemetría y sin suscripción.
 
-> **Estado: pre-lanzamiento.** La aplicación funciona de principio a fin —reglas, vista previa, ordenado, deshacer y vigilancia en tiempo real— y ha pasado muchas pruebas en Windows y Linux, pero todavía no ha pasado por una beta pública y no hay versiones publicadas. Si quieres probarla, compílala desde el código fuente.
+## Instalar
+
+Descarga el archivo de tu sistema desde la [página de versiones](https://github.com/neomikhe/Tidyfile/releases):
+
+| Sistema | Archivo |
+|---|---|
+| Windows 10 y 11 | `Tidyfile_…_x64-setup.exe` (o el `.msi`) |
+| macOS, Intel y Apple Silicon | `Tidyfile_…_universal.dmg` |
+| Debian, Ubuntu y derivadas | `Tidyfile_…_amd64.deb` |
+| Fedora, openSUSE y derivadas | `Tidyfile-….x86_64.rpm` |
+| Cualquier otro Linux | `Tidyfile_…_amd64.AppImage` |
+
+Los instaladores no están firmados con un certificado de pago (cuestan desde 99 $ al año), así que tu sistema te avisará la primera vez:
+
+- **Windows:** si SmartScreen detiene el instalador, elige *Más información* → *Ejecutar de todas formas*. En un equipo con Windows 11 que tenga activado el *Control inteligente de aplicaciones*, las aplicaciones sin firmar se bloquean y no se puede permitir solo una, así que Tidyfile no funcionará ahí.
+- **macOS:** abre la aplicación una vez y después ve a *Ajustes del Sistema → Privacidad y seguridad* y elige *Abrir igualmente*. La primera vez que un archivo vaya a la Papelera, macOS preguntará si Tidyfile puede controlar Finder: necesita ese permiso para usar la Papelera.
+- **Linux (AppImage):** dale permiso de ejecución con `chmod +x` antes de abrirlo.
+
+Cada versión incluye `SHA256SUMS.txt`, para que compruebes que tu descarga es exactamente lo que compiló la integración continua:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS.txt      # Linux
+shasum -a 256 Tidyfile_*_universal.dmg                 # macOS: compara con la lista
+Get-FileHash .\Tidyfile_*_x64-setup.exe                # Windows PowerShell: compara con la lista
+```
+
+Tidyfile es joven. Se ha probado a mano en Windows; las versiones de macOS y Linux pasan las mismas pruebas automáticas, pero tienen menos uso real. Si algo se comporta de forma extraña, [abre una incidencia](https://github.com/neomikhe/Tidyfile/issues).
 
 ## Cómo funciona
 
@@ -40,6 +66,7 @@ Un organizador de archivos que pierde los archivos de alguien no vale nada, así
 - **Nada se sobrescribe.** Si un nombre ya existe, se añade un número o se espera a que decidas. Nunca se reemplaza un archivo existente.
 - **Las copias se verifican.** Una copia entre unidades se vuelca al disco y se comprueba antes de soltar el original. En Windows, un archivo que otro programa sigue escribiendo se deja en paz.
 - **Los nombres hostiles se controlan.** Descargas a medias, enlaces que salen de la carpeta vigilada, nombres que Windows leería como otro archivo y trucos de derecha a izquierda en los nombres no pueden hacer daño.
+- **Las carpetas del sistema no se tocan.** No se pueden vigilar ni usar como destino de una regla, ni siquiera a través de un enlace.
 - **Los bucles se frenan.** Si tus reglas se pasan un archivo de una carpeta vigilada a otra sin parar, la vigilancia deja de moverlo y te dice cuál es.
 
 ## Funciones
@@ -80,12 +107,6 @@ npm install
 npm run tauri dev      # ejecutar en desarrollo
 npm run tauri build    # generar los instaladores
 ```
-
-## Versiones sin firmar
-
-Las versiones publicadas no están firmadas digitalmente: un certificado de Apple cuesta 99 $ al año y uno de Windows más, algo que hoy no es sostenible para un proyecto gratuito.
-
-Por eso macOS y Windows te avisarán la primera vez que abras la aplicación. Las sumas SHA-256 publicadas te permiten comprobar que lo que descargaste coincide con lo que compiló la integración continua. La firma puede llegar más adelante si el proyecto lo justifica.
 
 ## Licencia
 
