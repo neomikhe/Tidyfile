@@ -1,7 +1,14 @@
 import { isIpcError, type ErrorCode } from "../ipc";
 import { t, type MessageKey } from "./index.svelte";
 
-const MESSAGES: Record<Exclude<ErrorCode, "invalidRule">, MessageKey> = {
+type RuleErrorCode = "invalidRule" | "systemDestination";
+
+const RULE_MESSAGES: Record<RuleErrorCode, { named: MessageKey; unnamed: MessageKey }> = {
+  invalidRule: { named: "error.invalidRule", unnamed: "error.invalidRuleUnnamed" },
+  systemDestination: { named: "error.systemDestination", unnamed: "error.systemDestinationUnnamed" },
+};
+
+const MESSAGES: Record<Exclude<ErrorCode, RuleErrorCode>, MessageKey> = {
   forbiddenFolder: "error.forbiddenFolder",
   notAFolder: "error.notAFolder",
   folderNotFound: "error.folderNotFound",
@@ -19,12 +26,17 @@ function isKnown(code: string): code is keyof typeof MESSAGES {
   return Object.hasOwn(MESSAGES, code);
 }
 
+function isAboutARule(code: string): code is RuleErrorCode {
+  return Object.hasOwn(RULE_MESSAGES, code);
+}
+
 export function describeError(error: unknown): string {
   if (!isIpcError(error)) {
     return t("error.generic");
   }
-  if (error.code === "invalidRule") {
-    return error.detail ? t("error.invalidRule", { rule: error.detail }) : t("error.invalidRuleUnnamed");
+  if (isAboutARule(error.code)) {
+    const { named, unnamed } = RULE_MESSAGES[error.code];
+    return error.detail ? t(named, { rule: error.detail }) : t(unnamed);
   }
   return isKnown(error.code) ? t(MESSAGES[error.code]) : t("error.generic");
 }

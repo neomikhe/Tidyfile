@@ -151,6 +151,7 @@ export const es = {
   "example.trash": "iría a la Papelera",
   "example.none": "Ahora mismo ningún archivo de tus carpetas cumple esta regla.",
   "example.taken": "Los archivos que cumplen esta regla se los lleva antes la regla «{name}».",
+  "example.systemDestination": "No se pueden enviar archivos a una carpeta del sistema. Elige otro destino.",
   "example.failed": "No se puede calcular un ejemplo con este borrador. Revisa los patrones y el nombre nuevo.",
 
   "activity.title": "Actividad",
@@ -185,6 +186,11 @@ export const es = {
   "reason.tooBigForRecycleBin": "No cabe en la Papelera",
   "reason.tooBigForRecycleBinHint":
     "Es más grande que la Papelera de su unidad y Windows lo borraría para siempre, así que Tidyfile no lo ha tocado.",
+  "destination.refused": {
+    one: "Los archivos de la regla «{rules}» se quedan donde estaban: su destino es una carpeta del sistema. Elige otro destino o desactívala.",
+    other:
+      "Los archivos de {count} reglas ({rules}) se quedan donde estaban: su destino es una carpeta del sistema. Elige otro destino o desactívalas.",
+  },
   "loop.stopped": {
     one: "Tidyfile ha dejado de mover {files}: tus reglas lo movían una y otra vez sin parar. Revisa las reglas de las carpetas vigiladas.",
     other:
@@ -266,6 +272,9 @@ export const es = {
   "error.folderNotFound": "No se encuentra una de tus carpetas.",
   "error.invalidRule": "La regla «{rule}» tiene un error y no se puede evaluar.",
   "error.invalidRuleUnnamed": "Una regla tiene un error y no se puede evaluar.",
+  "error.systemDestination":
+    "La regla «{rule}» envía archivos a una carpeta del sistema, así que no se ordena nada. Elige otro destino en esa regla o desactívala.",
+  "error.systemDestinationUnnamed": "Una regla envía archivos a una carpeta del sistema. Elige otro destino.",
   "error.invalidPattern": "Este patrón no es válido.",
   "error.historyUnavailable": "No se pudo leer ni escribir el historial.",
   "error.executionFailed": "La operación no se pudo completar. No se ha perdido nada; revisa Actividad.",

@@ -153,6 +153,7 @@ export const en: Messages = {
   "example.trash": "would go to the Trash",
   "example.none": "Right now no file in your folders matches this rule.",
   "example.taken": "Files that match this rule are taken first by the “{name}” rule.",
+  "example.systemDestination": "Files cannot be sent to a system folder. Choose another destination.",
   "example.failed": "No example can be worked out for this draft. Check the patterns and the new name.",
 
   "activity.title": "Activity",
@@ -187,6 +188,11 @@ export const en: Messages = {
   "reason.tooBigForRecycleBin": "Too big for the Trash",
   "reason.tooBigForRecycleBinHint":
     "It is bigger than its drive's Trash and Windows would delete it for good, so Tidyfile left it alone.",
+  "destination.refused": {
+    one: "Files for the “{rules}” rule stay where they were: it sends them to a system folder. Choose another destination or switch it off.",
+    other:
+      "Files for {count} rules ({rules}) stay where they were: they send them to a system folder. Choose another destination or switch them off.",
+  },
   "loop.stopped": {
     one: "Tidyfile stopped moving {files}: your rules kept moving it again and again. Check the rules for your watched folders.",
     other:
@@ -266,6 +272,9 @@ export const en: Messages = {
   "error.folderNotFound": "One of your folders cannot be found.",
   "error.invalidRule": "The “{rule}” rule has an error and cannot be evaluated.",
   "error.invalidRuleUnnamed": "A rule has an error and cannot be evaluated.",
+  "error.systemDestination":
+    "The “{rule}” rule sends files to a system folder, so nothing is tidied. Choose another destination in that rule or switch it off.",
+  "error.systemDestinationUnnamed": "A rule sends files to a system folder. Choose another destination.",
   "error.invalidPattern": "This pattern is not valid.",
   "error.historyUnavailable": "The history could not be read or written.",
   "error.executionFailed": "The operation could not be completed. Nothing was lost; check Activity.",

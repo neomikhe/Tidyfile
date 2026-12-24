@@ -22,6 +22,12 @@ test("a rule error names the rule", () => {
   );
 });
 
+test("a system destination names the rule and says what to change", () => {
+  const error = { code: "systemDestination", message: "x", detail: "Facturas" };
+  expect(plain(describeError(error))).toContain("«Facturas»");
+  expect(plain(describeError(error))).toContain("carpeta del sistema");
+});
+
 test("anything unknown gets a generic message", () => {
   expect(describeError({ code: "zzz", message: "internal detail" })).toBe("Algo ha fallado. Inténtalo de nuevo.");
   expect(describeError("texto")).toBe("Algo ha fallado. Inténtalo de nuevo.");

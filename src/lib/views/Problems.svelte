@@ -22,6 +22,17 @@
   <Banner kind="problem"><p>{workspace.problem}</p></Banner>
 {/if}
 
+{#if workspace.refusedRules.length > 0}
+  <Banner kind="problem">
+    <p>
+      {tn("destination.refused", workspace.refusedRules.length, {
+        rules: workspace.refusedRules.map(showable).join(", "),
+      })}
+    </p>
+    <p><button onclick={() => workspace.dismissRefusedRules()}>{t("notice.dismiss")}</button></p>
+  </Banner>
+{/if}
+
 {#if workspace.bouncing.length > 0}
   <Banner kind="problem">
     <p>{tn("loop.stopped", workspace.bouncing.length, { files: workspace.bouncing.map(showable).join(", ") })}</p>

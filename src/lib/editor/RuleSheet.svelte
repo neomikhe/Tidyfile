@@ -22,7 +22,12 @@
   let example = $state<ExampleResult>(null);
   const platform = detectPlatform(globalThis.navigator?.userAgent ?? "");
   const opener = typeof document === "undefined" ? null : document.activeElement;
-  const blocked = $derived(isIncomplete(draft) || hasProblem(conditionRows, problems) || workspace.savesBlocked);
+  const blocked = $derived(
+    isIncomplete(draft) ||
+      hasProblem(conditionRows, problems) ||
+      example === "systemDestination" ||
+      workspace.savesBlocked,
+  );
 
   function startingDraft(): Rule {
     return rule === null ? { ...blankRule(), name: t("editor.newTitle") } : $state.snapshot(rule);
@@ -131,8 +136,8 @@
     {/each}
   </div>
 
-  {#if example === "failed"}
-    <p class="muted example-failed" role="status">{t("example.failed")}</p>
+  {#if typeof example === "string"}
+    <p class="muted example-failed" role="status">{t(`example.${example}`)}</p>
   {:else if example !== null}
     <RuleExample {example} />
   {/if}

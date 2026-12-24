@@ -54,6 +54,7 @@ export type ErrorCode =
   | "notAFolder"
   | "folderNotFound"
   | "invalidRule"
+  | "systemDestination"
   | "historyUnavailable"
   | "executionFailed"
   | "rulesUnreachable"

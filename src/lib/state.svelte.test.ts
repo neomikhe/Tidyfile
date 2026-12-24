@@ -25,7 +25,7 @@ const backend = {
   gate: null as null | (() => void),
   notRecycled: 0,
   watchedFails: false,
-  exampleFails: false,
+  exampleFails: false as false | "invalidRule" | "systemDestination",
   watchStarts: 0,
 };
 
@@ -136,7 +136,7 @@ vi.mock("./ipc", async (original) => {
     exampleForRule: vi.fn(async (rule: Rule, earlier: Rule[], folders: string[]) => {
       backend.exampleCalls.push({ rule, earlier, folders });
       if (backend.exampleFails) {
-        throw { code: "invalidRule", message: "a rule could not be evaluated", detail: rule.name };
+        throw { code: backend.exampleFails, message: "a rule could not be evaluated", detail: rule.name };
       }
       return { change: null, takenBy: null };
     }),
@@ -497,9 +497,18 @@ describe("editing rules", () => {
     backend.settings = { folders: ["/w"], watched: [], onCollision: "suffix", language: "auto" };
     const workspace = new Workspace();
     await workspace.initialise();
-    backend.exampleFails = true;
+    backend.exampleFails = "invalidRule";
 
     expect(await workspace.exampleFor(aRule("a", true))).toBe("failed");
+  });
+
+  test("a draft that sends files to a system folder says exactly that", async () => {
+    backend.settings = { folders: ["/w"], watched: [], onCollision: "suffix", language: "auto" };
+    const workspace = new Workspace();
+    await workspace.initialise();
+    backend.exampleFails = "systemDestination";
+
+    expect(await workspace.exampleFor(aRule("a", true))).toBe("systemDestination");
   });
 
   test("editing an active rule with nothing watched keeps it on", async () => {
@@ -833,6 +842,19 @@ describe("restoring from the trash", () => {
     expect(workspace.bouncing).toEqual(["rebote.txt"]);
     workspace.dismissBouncing();
     expect(workspace.bouncing).toEqual([]);
+  });
+
+  test("a watched rule that aims at a system folder is reported once until dismissed", async () => {
+    const workspace = new Workspace();
+    await workspace.initialise();
+
+    listeners["destinationRefused"]?.({ payload: { rule: "Facturas" } });
+    listeners["destinationRefused"]?.({ payload: { rule: "Facturas" } });
+    listeners["destinationRefused"]?.({ payload: { rule: null } });
+
+    expect(workspace.refusedRules).toEqual(["Facturas"]);
+    workspace.dismissRefusedRules();
+    expect(workspace.refusedRules).toEqual([]);
   });
 
   test("a later clean undo clears the earlier notices", async () => {

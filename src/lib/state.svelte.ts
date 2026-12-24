@@ -34,21 +34,23 @@ import { applyLanguage } from "./i18n/index.svelte";
 import { isIncomplete, logicChanged } from "./factories";
 import { latestOnly } from "./latest";
 
-export type ExampleResult = RuleExample | "failed" | null;
+type ExampleProblem = "failed" | "systemDestination";
+
+export type ExampleResult = RuleExample | ExampleProblem | null;
 
 type ExampleRequest = { draft: Rule; earlier: Rule[]; folders: string[] };
 
-async function askForExample(request: ExampleRequest): Promise<RuleExample | "failed"> {
+async function askForExample(request: ExampleRequest): Promise<RuleExample | ExampleProblem> {
   try {
     return await exampleForRule(request.draft, request.earlier, request.folders);
-  } catch {
-    return "failed";
+  } catch (error) {
+    return isIpcError(error) && error.code === "systemDestination" ? "systemDestination" : "failed";
   }
 }
 
-function bouncedFile(payload: unknown): string | null {
-  const file = (payload as { file?: unknown } | null)?.file;
-  return typeof file === "string" ? file : null;
+function withNamed(known: string[], payload: unknown, field: "file" | "rule"): string[] {
+  const name = (payload as Record<string, unknown> | null)?.[field];
+  return typeof name === "string" && !known.includes(name) ? [...known, name] : known;
 }
 
 export type SaveOutcome = "added" | "updated" | "deactivated";
@@ -94,6 +96,7 @@ export class Workspace {
   alreadyGone = $state(0);
   notRecycled = $state(0);
   bouncing = $state<string[]>([]);
+  refusedRules = $state<string[]>([]);
   lastRun = $state<BatchReport | null>(null);
   previewChanged = $state(false);
   private loadFailure = $state<{ error: unknown } | null>(null);
@@ -127,18 +130,21 @@ export class Workspace {
       await listen("tidied", () => {
         void this.afterAutomaticTidy();
       }),
-      await listen("loopStopped", (event) => this.noteBouncing(bouncedFile(event.payload))),
+      await listen("loopStopped", ({ payload }) => {
+        this.bouncing = withNamed(this.bouncing, payload, "file");
+      }),
+      await listen("destinationRefused", ({ payload }) => {
+        this.refusedRules = withNamed(this.refusedRules, payload, "rule");
+      }),
     ];
-  }
-
-  private noteBouncing(file: string | null): void {
-    if (file !== null && !this.bouncing.includes(file)) {
-      this.bouncing = [...this.bouncing, file];
-    }
   }
 
   dismissBouncing(): void {
     this.bouncing = [];
+  }
+
+  dismissRefusedRules(): void {
+    this.refusedRules = [];
   }
 
   private async loadEverything(): Promise<void> {
