@@ -422,6 +422,20 @@ fn by_shell(path: &Path) -> Result<(), trash::Error> {
     trash::delete(path)
 }
 
+// WHY: Finder may refuse or not be allowed to act, and an empty file of ours needs neither it nor "Put Back"
+#[cfg(target_os = "macos")]
+fn without_finder(path: &Path) -> Result<(), trash::Error> {
+    use trash::macos::{DeleteMethod, TrashContextExtMacos};
+    let mut context = trash::TrashContext::default();
+    context.set_delete_method(DeleteMethod::NsFileManager);
+    context.delete(path).or_else(|_| by_shell(path))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn without_finder(path: &Path) -> Result<(), trash::Error> {
+    by_shell(path)
+}
+
 // WHY: FAT and some network drives report no links at all, which is still nobody else's file
 fn is_unshared(links: Option<u64>) -> bool {
     links.is_some_and(|count| count <= 1)
@@ -715,7 +729,7 @@ fn discard_reservation(operation: &Operation) {
 
 fn discard_if_empty(path: &Path) {
     if fs::symlink_metadata(path).is_ok_and(|data| data.is_file() && data.len() == 0) {
-        let _ = shell_trash(path, by_shell);
+        let _ = shell_trash(path, without_finder);
     }
 }
 
