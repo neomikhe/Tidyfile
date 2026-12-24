@@ -21,6 +21,9 @@ updates:
       cargo:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: trash
+        versions: [">=5.4.1"]
 
   - package-ecosystem: npm
     directory: /
